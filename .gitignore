@@ -7,17 +7,21 @@ secrets.toml
 
 # Virtual environments
 venv/
+venv313/
 .venv/
 
 # Python cache
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # VS Code and OS files
 .vscode/
 .DS_Store
 Thumbs.db
 
-# Generated chart images
+# Raw API files, rejected rows and charts (they can be re-created)
+data/raw_openweather/
+data/rejected/
 charts/*.png
 charts/*.html
