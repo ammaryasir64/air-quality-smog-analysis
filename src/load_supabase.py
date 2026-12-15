@@ -9,8 +9,10 @@ Needs: SUPABASE_URL and SUPABASE_KEY in .env (read with pydantic-settings).
 
 import logging
 
+import pandas as pd
 from supabase import create_client
 
+import config
 from settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -20,9 +22,13 @@ BATCH_SIZE = 500  # rows per request
 
 def to_records(df):
     """DataFrame -> list of dicts. Times become text, missing values become None."""
+    df = df.copy()
+    # fetched_at is Pakistan time without a timezone. The Supabase column is timestamptz,
+    # so we tell it the zone and send UTC, otherwise it would be stored 5 hours ahead.
+    df["fetched_at"] = (pd.to_datetime(df["fetched_at"]).dt.tz_localize(config.TIMEZONE)
+                        .dt.tz_convert("UTC").astype(str))
+    df["time"] = df["time"].astype(str)  # "time" column has no timezone: stays Pakistan time
     df = df.astype(object).where(df.notna(), None)
-    for column in ["time", "fetched_at"]:
-        df[column] = df[column].astype(str)
     return df.to_dict(orient="records")
 
 
