@@ -4,12 +4,16 @@ eda.py
 Exploratory Data Analysis with pandas and Matplotlib.
 
 Reads data/processed/air_quality_hourly.csv (written by the ETL) and answers
-8 questions. Every question prints a number and a FINDING, and saves one chart
-in charts/.
+5 questions. Every question prints a number and a FINDING, and saves one chart
+as an INTERACTIVE chart.
 
 Run:
-    python src/eda.py            # saves the PNG charts
-    python src/eda.py --show     # also opens each chart in a window
+    python src/eda.py            # opens each chart in a window (close it to see the next)
+    python src/eda.py --save     # also saves a PNG copy in charts/
+    python src/eda.py --no-show  # no windows (only the printed findings)
+
+In the window: the toolbar zooms and pans, and moving the mouse over a bar, a point
+or a line shows its exact values (matplotlib events, see add_hover).
 
 Only PAST hours are used (the CSV also holds forecast hours = estimates of the
 future). All cities are compared over the same time window.
@@ -28,18 +32,50 @@ import load
 
 CHARTS_DIR = Path(__file__).resolve().parent.parent / "charts"
 SUMMARY_CSV = load.OUT_DIR / "eda_city_summary.csv"
-SHOW = "--show" in sys.argv
+SHOW = "--no-show" not in sys.argv   # open the interactive window
+SAVE = "--save" in sys.argv          # also write a PNG copy
 
 VALUE_COLUMNS = ["us_aqi_calc", "ow_aqi"] + config.POLLUTANT_COLUMNS
 
 
+def add_hover(fig, ax, items):
+    """Show a small box with the exact values when the mouse is over a bar, point or line.
+
+    items = list of (artist, describe). describe(info) returns ((x, y), text).
+    This is matplotlib's event system: fig.canvas.mpl_connect("motion_notify_event", ...).
+    """
+    note = ax.annotate("", xy=(0, 0), xytext=(15, 15), textcoords="offset points",
+                       bbox=dict(boxstyle="round", fc="lightyellow"),
+                       arrowprops=dict(arrowstyle="->"), zorder=10)
+    note.set_visible(False)
+
+    def on_move(event):
+        hit_item = None
+        if event.inaxes == ax:
+            for artist, describe in items:
+                hit, info = artist.contains(event)
+                if hit:
+                    hit_item = describe(info)
+                    break
+        if hit_item is not None:
+            note.xy, text = hit_item
+            note.set_text(text)
+        if hit_item is not None or note.get_visible():
+            note.set_visible(hit_item is not None)
+            fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect("motion_notify_event", on_move)
+    return on_move
+
+
 def finish(fig, name):
-    """Save the chart as PNG (and show it if --show), then close it."""
-    CHARTS_DIR.mkdir(exist_ok=True)
-    fig.savefig(CHARTS_DIR / name, dpi=150)
-    print("  chart saved:", name)
+    """Save a PNG copy (only with --save), open the interactive window, then close."""
+    if SAVE:
+        CHARTS_DIR.mkdir(exist_ok=True)
+        fig.savefig(CHARTS_DIR / name, dpi=150)
+        print("  chart saved:", name)
     if SHOW:
-        plt.show()
+        plt.show()  # opens a window: zoom, pan, hover. Blocks until it is closed.
     plt.close(fig)  # free the memory
 
 
@@ -100,6 +136,15 @@ def q1_missing_values(w):
     ax.bar_label(bars, fmt="%.1f%%", padding=3)
     ax.set(title="Q1: Missing values per column", ylabel="missing (%)")
     ax.tick_params(axis="x", rotation=30)
+    # invisible full-height bars, so that a column with 0% missing can still be hovered
+    ax.set_ylim(0, max(1, missing.max() * 1.25))
+    hit_bars = ax.bar(missing.index, [ax.get_ylim()[1]] * len(missing), alpha=0, zorder=0)
+    add_hover(fig, ax, [
+        (hit, lambda info, bar=bar, name=name: (
+            (bar.get_x() + bar.get_width() / 2, bar.get_height()),
+            f"{name}\n{missing[name]:.2f}% missing"))
+        for hit, bar, name in zip(hit_bars, bars, missing.index)
+    ])
     finish(fig, "q1_missing_values.png")
 
 
@@ -129,49 +174,41 @@ def q2_worst_city(w):
     bars = ax.barh(low_to_high.index, low_to_high["mean_aqi"], color=colors)
     ax.bar_label(bars, fmt="%.0f", padding=3)
     ax.set(title="Q2: Average US AQI (calculated) by city", xlabel="average US AQI")
+    add_hover(fig, ax, [
+        (bar, lambda info, bar=bar, city=city: (
+            (bar.get_width(), bar.get_y() + bar.get_height() / 2),
+            f"{city}\nmean AQI {summary.loc[city, 'mean_aqi']}\n"
+            f"max AQI {summary.loc[city, 'max_aqi']}\n"
+            f"hours above 150: {summary.loc[city, 'pct_hours_above_150']}%"))
+        for bar, city in zip(bars, low_to_high.index)
+    ])
     finish(fig, "q2_city_ranking.png")
     return summary
 
 
-def q3_pm25_vs_pm10(summary):
-    print("\n=== Q3. How do PM2.5 and PM10 compare between cities? ===")
-    print(summary[["mean_pm25", "mean_pm10"]].to_string())
-    ratio = (summary["mean_pm25"] / summary["mean_pm10"]).mean()
-    print(f"FINDING: PM2.5 is on average {ratio:.0%} of PM10 "
-          f"(highest PM2.5: {summary['mean_pm25'].idxmax()}).")
-
-    x = np.arange(len(summary))  # 0, 1, 2, ... one position per city
-    width = 0.4
-    fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
-    ax.bar(x - width / 2, summary["mean_pm25"], width, label="PM2.5")
-    ax.bar(x + width / 2, summary["mean_pm10"], width, label="PM10")
-    ax.set_xticks(x, summary.index)
-    ax.set(title="Q3: Average PM2.5 and PM10 by city", ylabel="µg/m³")
-    ax.legend()
-    ax.tick_params(axis="x", rotation=30)
-    finish(fig, "q3_pm25_vs_pm10.png")
-
-
-def q4_time_of_day(w):
-    print("\n=== Q4. At what time of day is the air worst? ===")
+def q3_time_of_day(w):
+    print("\n=== Q3. At what time of day is the air worst? ===")
     by_hour = w.groupby(w["time"].dt.hour)["pm2_5"].mean().round(1)
     worst, best = by_hour.idxmax(), by_hour.idxmin()
     print(f"FINDING: PM2.5 is highest at {worst}:00 ({by_hour[worst]} µg/m³) and "
           f"lowest at {best}:00 ({by_hour[best]} µg/m³), Pakistan time.")
 
     fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
-    ax.plot(by_hour.index, by_hour.values, "o-")
+    (line,) = ax.plot(by_hour.index, by_hour.values, "o-")
     ax.axvline(worst, color="red", linestyle="--", label=f"worst hour: {worst}:00")
-    ax.set(title="Q4: Average PM2.5 by hour of the day (all cities)",
+    ax.set(title="Q3: Average PM2.5 by hour of the day (all cities)",
            xlabel="hour of day", ylabel="PM2.5 (µg/m³)")
     ax.set_xticks(range(0, 24, 2))
     ax.grid(True)
     ax.legend()
-    finish(fig, "q4_time_of_day.png")
+    add_hover(fig, ax, [(line, lambda info: (
+        tuple(line.get_xydata()[info["ind"][0]]),
+        f"{by_hour.index[info['ind'][0]]}:00\nPM2.5 {by_hour.iloc[info['ind'][0]]} µg/m³"))])
+    finish(fig, "q3_time_of_day.png")
 
 
-def q5_trend(w, summary):
-    print("\n=== Q5. How does the AQI change from day to day in the worst 3 cities? ===")
+def q4_trend(w, summary):
+    print("\n=== Q4. How does the AQI change from day to day in the worst 3 cities? ===")
     top3 = list(summary.index[:3])
     daily = (
         w[w["city"].isin(top3)]
@@ -184,49 +221,25 @@ def q5_trend(w, summary):
           f"({daily.max().idxmax()}, {daily.max(axis=1).idxmax()}).")
 
     fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
+    lines = []
     for city in top3:
-        ax.plot(daily.index, daily[city], "o-", label=city)
-    ax.set(title="Q5: Daily average US AQI, 3 worst cities", xlabel="day", ylabel="US AQI")
+        (line,) = ax.plot(daily.index, daily[city], "o-", label=city)
+        lines.append((line, city))
+    ax.set(title="Q4: Daily average US AQI, 3 worst cities", xlabel="day", ylabel="US AQI")
     ax.tick_params(axis="x", rotation=30)
     ax.grid(True)
     ax.legend()
-    finish(fig, "q5_daily_trend.png")
+    add_hover(fig, ax, [
+        (line, lambda info, line=line, city=city: (
+            tuple(line.get_xydata()[info["ind"][0]]),
+            f"{city}\n{daily.index[info['ind'][0]]}\nAQI {daily[city].iloc[info['ind'][0]]}"))
+        for line, city in lines
+    ])
+    finish(fig, "q4_daily_trend.png")
 
 
-def q6_distribution(w):
-    print("\n=== Q6. How is the hourly AQI distributed? ===")
-    shares = w["us_aqi_calc"].dropna().map(aqi_category).value_counts(normalize=True) * 100
-    print(shares.round(1).to_string())
-    print(f"FINDING: the most common category is '{shares.idxmax()}' "
-          f"({shares.max():.1f}% of all hours).")
-
-    fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
-    ax.hist(w["us_aqi_calc"].dropna(), bins=30, edgecolor="white")
-    for limit in [50, 100, 150, 200]:
-        ax.axvline(limit, color="gray", linestyle=":")
-    ax.set(title="Q6: Distribution of hourly US AQI (all cities)",
-           xlabel="US AQI", ylabel="number of hours")
-    finish(fig, "q6_aqi_histogram.png")
-
-
-def q7_spread_by_city(w, summary):
-    print("\n=== Q7. Which city varies the most from hour to hour? (boxplot) ===")
-    order = list(summary.sort_values("mean_aqi").index)
-    groups = [w.loc[w["city"] == city, "us_aqi_calc"].dropna() for city in order]
-    spread = w.groupby("city")["us_aqi_calc"].std().round(1)
-    print(spread.sort_values(ascending=False).to_string())
-    print(f"FINDING: {spread.idxmax()} varies the most (std {spread.max()}).")
-
-    fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
-    ax.boxplot(groups, showmeans=True)
-    ax.set_xticks(range(1, len(order) + 1), order)
-    ax.set(title="Q7: US AQI spread by city", ylabel="US AQI")
-    ax.tick_params(axis="x", rotation=30)
-    finish(fig, "q7_spread_by_city.png")
-
-
-def q8_pm_relationship(w):
-    print("\n=== Q8. Do PM2.5 and PM10 rise together? ===")
+def q5_pm_relationship(w):
+    print("\n=== Q5. Do PM2.5 and PM10 rise together? ===")
     both = w[["pm2_5", "pm10"]].dropna()
     r = both["pm2_5"].corr(both["pm10"])
     print(f"correlation PM2.5 vs PM10: {r:.2f}")
@@ -234,24 +247,26 @@ def q8_pm_relationship(w):
           f"{'rise and fall together' if r > 0.7 else 'do not move closely together'}.")
 
     fig, ax = plt.subplots(figsize=(6, 5), layout="constrained")
-    ax.scatter(both["pm10"], both["pm2_5"], s=8, alpha=0.4)
-    ax.set(title=f"Q8: PM2.5 vs PM10 (correlation {r:.2f})",
+    points = ax.scatter(both["pm10"], both["pm2_5"], s=8, alpha=0.4)
+    ax.set(title=f"Q5: PM2.5 vs PM10 (correlation {r:.2f})",
            xlabel="PM10 (µg/m³)", ylabel="PM2.5 (µg/m³)")
     ax.grid(True)
-    finish(fig, "q8_pm25_vs_pm10_scatter.png")
+    add_hover(fig, ax, [(points, lambda info: (
+        tuple(points.get_offsets()[info["ind"][0]]),
+        f"{w.loc[both.index[info['ind'][0]], 'city']}, "
+        f"{w.loc[both.index[info['ind'][0]], 'time']:%d %b %H:%M}\n"
+        f"PM10 {both['pm10'].iloc[info['ind'][0]]:.0f}, PM2.5 {both['pm2_5'].iloc[info['ind'][0]]:.0f}"))])
+    finish(fig, "q5_pm25_vs_pm10_scatter.png")
 
 
 def main():
     w = get_data()
     q1_missing_values(w)
     summary = q2_worst_city(w)
-    q3_pm25_vs_pm10(summary)
-    q4_time_of_day(w)
-    q5_trend(w, summary)
-    q6_distribution(w)
-    q7_spread_by_city(w, summary)
-    q8_pm_relationship(w)
-    print("\nDone. Charts are in the charts/ folder.")
+    q3_time_of_day(w)
+    q4_trend(w, summary)
+    q5_pm_relationship(w)
+    print("\nDone.")
 
 
 if __name__ == "__main__":
