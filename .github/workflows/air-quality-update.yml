@@ -2,8 +2,10 @@ name: Air Quality ETL
 
 on:
   schedule:
-    # 00:00 and 12:00 UTC = 05:00 and 17:00 Pakistan Standard Time (UTC+5)
-    - cron: "0 */12 * * *"
+    # Every 1 hour 30 minutes (16 runs a day). Cron cannot say "every 90 minutes",
+    # so two lines are used: one at :00 and one at :30, three hours apart each.
+    - cron: "0 0,3,6,9,12,15,18,21 * * *"
+    - cron: "30 1,4,7,10,13,16,19,22 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -11,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read  # the workflow no longer commits anything
 
 jobs:
   run-etl:
@@ -41,10 +43,3 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: python main.py --days 14 --supabase
 
-      - name: Commit updated CSV files
-        run: |
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          git add data/processed/*.csv
-          git diff --staged --quiet || git commit -m "Update air quality CSV files"
-          git push
