@@ -40,9 +40,7 @@ html, body, .stApp, [class*="css"] {
     radial-gradient(circle at 92% 74%, rgba(56,189,248,.9) 0 2px, transparent 3px),
     radial-gradient(circle at 70% 90%, rgba(34,197,94,.7) 0 2px, transparent 3px),
     radial-gradient(circle at 6% 88%, rgba(56,189,248,.7) 0 2px, transparent 3px);
-  animation: floaty 16s ease-in-out infinite alternate;
 }
-@keyframes floaty {from {transform: translateY(0);} to {transform: translateY(-28px);}}
 
 /* no z-index here: a z-index would trap the loader screen inside this box */
 .block-container {position: relative; max-width: 1250px;}
@@ -99,13 +97,11 @@ section[data-testid="stSidebar"] {
   padding: 16px 18px; margin-bottom: 14px;
   box-shadow: 0 8px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
   transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
-  animation: fadeUp .6s ease backwards;
 }
 .glass:hover {
   transform: translateY(-4px); border-color: rgba(56,189,248,.55);
   box-shadow: 0 14px 40px rgba(0,0,0,.45), 0 0 26px rgba(56,189,248,.25);
 }
-@keyframes fadeUp {from {opacity: 0; transform: translateY(16px);}}
 
 .g-label {color: #94a3b8; font-size: .82rem; font-weight: 500; letter-spacing: .02em;}
 .g-value {color: #f8fafc; font-size: 2rem; font-weight: 800; line-height: 1.15; margin-top: 4px;}
@@ -122,8 +118,6 @@ section[data-testid="stSidebar"] {
 .hero-title {color: #94a3b8; font-size: .9rem;}
 .hero-cat {font-size: 1.7rem; font-weight: 800; margin: 4px 0;}
 .hero-sub {color: #94a3b8; font-size: .85rem; line-height: 1.6;}
-.gauge-fill {animation: gaugefill 1.5s ease-out backwards;}
-@keyframes gaugefill {from {stroke-dasharray: 0 600;}}
 
 .pill {display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: .78rem;
        font-weight: 600; border: 1px solid; margin-right: 6px;}
