@@ -127,7 +127,6 @@ section[data-testid="stSidebar"] {
 
 .pill {display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: .78rem;
        font-weight: 600; border: 1px solid; margin-right: 6px;}
-.note {color: #94a3b8; font-size: .8rem;}
 
 /* header brand + LIVE badge (dark blue "crystal" pill) */
 .brand {color: #e2e8f0; font-weight: 800; font-size: 1.1rem; line-height: 1.3; padding-top: 2px;}
@@ -146,36 +145,33 @@ section[data-testid="stSidebar"] {
   box-shadow: 0 0 8px #38bdf8; animation: live-pulse 1.6s ease-in-out infinite;
 }
 @keyframes live-pulse {0%, 100% {opacity: 1; transform: scale(1);} 50% {opacity: .4; transform: scale(.7);}}
-.live-time {color: #94a3b8; font-size: .78rem; font-weight: 500;}
 </style>
 """
 
-# Loading screen: a small cluster of 3x3 squares, turned 45 degrees (diamonds). Each square
-# fades in, changes colour (cyan -> purple -> green) and vanishes at its own moment,
-# so the shape keeps rearranging. z-index is above Streamlit's sidebar and header.
+# Loading screen: 8 squares in a ring (3x3 without the middle). One bright square moves
+# around the ring and the others fade behind it, so they seem to chase each other.
+# z-index is above Streamlit's sidebar and header.
 LOADER_CSS = (
     "<style>"
-    # while the loader is on screen the sidebar and header are hidden, so nothing shows through
     'section[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],'
     'header[data-testid="stHeader"]{visibility:hidden !important;}'
     ".ld-overlay{position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483000;"
     "display:flex;align-items:center;justify-content:center;"
     "background:radial-gradient(900px 500px at 10% -10%,rgba(56,189,248,.16),transparent 60%),"
     "radial-gradient(800px 500px at 100% 0%,rgba(139,92,246,.14),transparent 55%),#050b16;}"
-    ".ld-cluster{display:grid;grid-template-columns:repeat(3,15px);gap:5px;transform:rotate(45deg);}"
-    ".ld-sq{width:15px;height:15px;border-radius:3px;background:#38bdf8;opacity:0;"
-    "animation:ld-shuffle 2.4s ease-in-out infinite;}"
-    "@keyframes ld-shuffle{"
-    "0%{opacity:0;transform:scale(.2);background:#38bdf8}"
-    "18%{opacity:1;transform:scale(1);background:#38bdf8;box-shadow:0 0 10px rgba(56,189,248,.7)}"
-    "50%{opacity:1;transform:scale(1);background:#a78bfa;box-shadow:0 0 10px rgba(167,139,250,.6)}"
-    "78%{opacity:1;transform:scale(1);background:#22c55e;box-shadow:0 0 10px rgba(34,197,94,.6)}"
-    "100%{opacity:0;transform:scale(.2);background:#22c55e}}"
+    ".ld-ring{display:grid;grid-template-columns:repeat(3,16px);grid-template-rows:repeat(3,16px);gap:6px;}"
+    ".ld-sq{width:16px;height:16px;border-radius:3px;background:#38bdf8;opacity:.12;"
+    "animation:ld-chase 1.6s linear infinite;}"
+    "@keyframes ld-chase{"
+    "0%{opacity:1;transform:scale(1.15);background:#38bdf8;box-shadow:0 0 12px rgba(56,189,248,.8)}"
+    "22%{opacity:.7;transform:scale(1);background:#a78bfa;box-shadow:0 0 8px rgba(167,139,250,.6)}"
+    "50%{opacity:.12;transform:scale(.8);background:#a78bfa;box-shadow:none}"
+    "100%{opacity:.12;transform:scale(.8);background:#38bdf8;box-shadow:none}}"
     "</style>"
 )
+LOADER_RING = [(1, 1), (1, 2), (1, 3), (2, 3), (3, 3), (3, 2), (3, 1), (2, 1)]
+LOADER_DELAYS = [round(-1.6 + 0.2 * i, 1) for i in range(8)]
 
-# Start each square at a different point of its cycle so the shape changes from the first frame.
-LOADER_DELAYS = [-2.2, -0.4, -1.5, -0.9, -1.9, -0.1, -1.2, -2.0, -0.7]
 
 
 def inject_theme():
@@ -271,14 +267,11 @@ def nav_css(is_open):
 
 
 def loader_html(message="Loading"):
-    """
-    The loading screen: a small cluster of squares that keep changing (one line, no blank
-    lines). `message` is kept so older code still works; it is not shown.
-    """
     squares = "".join(
-        f'<div class="ld-sq" style="animation-delay:{delay}s"></div>' for delay in LOADER_DELAYS
+        f'<div class="ld-sq" style="grid-row:{row};grid-column:{col};animation-delay:{delay}s"></div>'
+        for (row, col), delay in zip(LOADER_RING, LOADER_DELAYS)
     )
-    return LOADER_CSS + '<div class="ld-overlay"><div class="ld-cluster">' + squares + "</div></div>"
+    return LOADER_CSS + '<div class="ld-overlay"><div class="ld-ring">' + squares + "</div></div>"
 
 
 @contextmanager
